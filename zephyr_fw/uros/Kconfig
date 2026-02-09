@@ -1,0 +1,21 @@
+mainmenu "Robot Localization Kit Zephyr Sample"
+source "Kconfig.zephyr"
+menu "WiFi Setup"
+    config WIFI_SSID
+        string "SSID"
+        default "MySSID"
+
+    config WIFI_PASSWORD
+        string "PASSWORD"
+        default "MyPassword"
+endmenu
+
+menu "UROS Agent Setup"
+    config UROS_AGENT_IP
+        string "IP for host uros agent."
+        default "192.168.1.20"
+
+    config UROS_AGENT_PORT
+        string "UDP port for host uros agent"
+        default "8888"
+endmenu

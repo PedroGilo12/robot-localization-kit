@@ -1,0 +1,43 @@
+# KICAD files
+*.bak
+*.kicad_pcb-bak
+*.kicad_sch-bak
+*-bak
+*.lck
+fp-info-cache
+
+# Output files
+_autosave-*
+*.erc
+*.chk
+*.report
+*.hotkeys
+
+# Zephyr files
+build/
+.sconsign.dblite
+.target_config
+*.pyc
+*.west/
+
+# ROS 2 & micro-ROS files
+install/
+log/
+mbedtls_config.h
+-
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+env/
+venv/
+.env
+
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+
+.DS_Store
+Thumbs.db

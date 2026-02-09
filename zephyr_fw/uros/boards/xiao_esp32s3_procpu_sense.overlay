@@ -1,0 +1,50 @@
+&i2c0 {
+	mpu6050@68 {
+		compatible = "invensense,mpu6050";
+		reg = <0x68>;
+		status = "okay";
+		smplrt-div = <249>;
+	};
+
+	hmc5883l@1e {
+		compatible = "honeywell,hmc5883l";
+		reg = <0x1E>;
+		status = "okay";
+	};
+};
+
+/ {
+	aliases {
+		led1 = &led1;
+		led2 = &led2;
+		led3 = &led3;
+		led4 = &led4;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+		led1: led_1 {
+			gpios = <&gpio0 4 GPIO_ACTIVE_LOW>;
+			label = "RLK LED 1";
+		};
+
+		led2: led_2 {
+			gpios = <&gpio1 43 GPIO_ACTIVE_LOW>;
+			label = "RLK LED 2";
+		};
+
+		compatible = "gpio-leds";
+		led3: led_3 {
+			gpios = <&gpio0 2 GPIO_ACTIVE_LOW>;
+			label = "RLK LED 3";
+		};
+
+
+		compatible = "gpio-leds";
+		led4: led_4 {
+			gpios = <&gpio0 3 GPIO_ACTIVE_LOW>;
+			label = "RLK LED 4";
+		};
+
+	};
+};
