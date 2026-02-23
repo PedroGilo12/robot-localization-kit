@@ -19,3 +19,10 @@ menu "UROS Agent Setup"
         string "UDP port for host uros agent"
         default "8888"
 endmenu
+
+menu "UROS Memory"
+    config UROS_PSRAM_HEAP_SIZE
+        int "micro-ROS PSRAM static heap size (bytes)"
+        depends on ESP_SPIRAM
+        default 32768
+endmenu

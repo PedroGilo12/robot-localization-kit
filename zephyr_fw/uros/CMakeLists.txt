@@ -7,4 +7,4 @@ find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(blinky)
 
 FILE(GLOB app_sources src/*.c)
-target_sources(app PRIVATE src/main.c src/sensor_hub.c src/wifi_manager.c src/device_status.c src/app_fsm.c src/uros_node.c)
+target_sources(app PRIVATE src/main.c src/sensor_hub.c src/wifi_manager.c src/device_status.c src/app_fsm.c src/uros_node.c src/uros_allocator.c)
