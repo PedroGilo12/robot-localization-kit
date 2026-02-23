@@ -4,6 +4,7 @@
 #include "zbus_chan.h"
 
 enum app_fsm_event {
+    APP_FSM_EVENT_DEFAULT = 0,
     APP_FSM_EVENT_DISCONNECT,
     APP_FSM_EVENT_CONNECT,
     APP_FSM_EVENT_CONNECTED_TO_ROS_AGENT,

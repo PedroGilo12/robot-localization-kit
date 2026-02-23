@@ -7,6 +7,7 @@
 
 #include "device_status.h"
 #include "uros_node.h"
+#include "wifi_manager.h"
 
 #define APP_FSM_STACK_SIZE 4096
 #define APP_FSM_PRIORITY 5
@@ -55,7 +56,6 @@ static enum smf_state_result app_fsm_state_disconnected_run(void * o) {
         }
         default: {
             /* DO NOTHING */
-            LOG_DBG("DO NOTHING!");
             break;
         }
     }
@@ -85,7 +85,6 @@ static enum smf_state_result app_fsm_state_connected_run(void * o) {
         }
         default: {
             /* DO NOTHING */
-            LOG_DBG("DO NOTHING!");
             break;
         }
     }
@@ -104,13 +103,18 @@ static enum smf_state_result app_fsm_state_ros_running_run(void * o) {
 
     switch(s->evt.id) {
         case APP_FSM_EVENT_DISCONNECT: {
-            LOG_INF("Disconnected!");
+            LOG_INF("Disconnected into app_fsm_state_ros_running_run!");
             smf_set_state(SMF_CTX(&s_obj), &demo_states[APP_FSM_STATE_DISCONNECTED]);
+            break;
+        }
+        case APP_FSM_ROS_TICK:{
+            uros_node_publish_imu(s->evt.data.sensor_data.accel,
+                                  s->evt.data.sensor_data.gyro,
+                                  s->evt.data.sensor_data.mag);
             break;
         }
         default: {
             /* DO NOTHING */
-            LOG_DBG("DO NOTHING!");
             break;
         }
     }
@@ -118,7 +122,7 @@ static enum smf_state_result app_fsm_state_ros_running_run(void * o) {
     return SMF_EVENT_HANDLED;
 };
 
-ZBUS_SUBSCRIBER_DEFINE(app_fsm_subscriber, 4);
+ZBUS_SUBSCRIBER_DEFINE(app_fsm_subscriber, 16);
 
 ZBUS_CHAN_DEFINE(app_fsm_evt_chan,       
                  struct app_fsm_evt_data,
@@ -138,8 +142,6 @@ static void app_fsm_thread(void *, void *, void *) {
 
             if (&app_fsm_evt_chan == chan) {
                     zbus_chan_read(&app_fsm_evt_chan, &evt, K_NO_WAIT);
-                    LOG_DBG("From subscriber app_fsm_evt_chan.");
-
                     s_obj.evt = evt;
                     
                     smf_run_state(SMF_CTX(&s_obj));
