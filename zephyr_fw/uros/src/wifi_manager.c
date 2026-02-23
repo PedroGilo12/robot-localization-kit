@@ -68,12 +68,13 @@ static void wifi_manager_cb_handler(struct net_mgmt_event_callback *cb, uint64_t
             net_dhcpv4_start(iface);
         } else {
             evt.id = APP_FSM_EVENT_DISCONNECT;
+
+            err = zbus_chan_pub(&app_fsm_evt_chan, &evt, K_MSEC(100));
+            if (err) {
+                LOG_ERR("Falha ao publicar no ZBus: %d", err);
+            }
+            
             LOG_ERR("Wi-Fi connection failed with status: %d", status->status);
-        }
-        
-        err = zbus_chan_pub(&app_fsm_evt_chan, &evt, K_MSEC(100));
-        if (err) {
-            LOG_ERR("Falha ao publicar no ZBus: %d", err);
         }
     }   
     else if (mgmt_event == NET_EVENT_WIFI_DISCONNECT_RESULT) {
