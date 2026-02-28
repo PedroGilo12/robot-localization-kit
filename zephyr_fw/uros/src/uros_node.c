@@ -10,6 +10,10 @@
 #include <microros_transports.h>
 #include <zephyr/logging/log.h>
 
+#include <zsl/zsl.h>
+#include <zsl/orientation/orientation.h>
+#include <zsl/instrumentation.h>
+
 #include "app_fsm.h"
 #include "uros_allocator.h"
 #include "zbus_chan.h"
@@ -23,7 +27,20 @@
 #define UROS_NODE_STACK_SIZE 4096
 #define UROS_NODE_PRIORITY 5
 
+#define UROS_NODE_IMU_SAMPLE_RATE_HZ 100U
+
 LOG_MODULE_REGISTER(uros_node, LOG_LEVEL_DBG);
+
+static struct zsl_fus_madg_cfg madg_cfg = {
+	.beta = 0.174,
+};
+
+static struct zsl_fus_drv madgwick_drv = {
+	.init_handler = zsl_fus_madg_init,
+	.feed_handler = zsl_fus_madg_feed,
+	.error_handler = zsl_fus_madg_error,
+	.config = &madg_cfg,
+};
 
 static struct uros_node {
     rcl_publisher_t imu_raw_publisher;
@@ -37,6 +54,16 @@ static struct uros_node {
     .node = {0},
     .allocator = {0},
     .default_params = {{0,0,0}, CONFIG_UROS_AGENT_IP, CONFIG_UROS_AGENT_PORT},
+};
+
+static struct {
+    imu_orientation_method_t method;
+    bool madg_ready;
+    struct zsl_quat madg_q;
+} orient_state = {
+    .method     = IMU_ORIENTATION_MADGWICK,
+    .madg_ready = false,
+    .madg_q     = { .r = 1.0f, .i = 0.0f, .j = 0.0f, .k = 0.0f },
 };
 
 K_SEM_DEFINE(uros_init_sem, 0, 1);
@@ -109,6 +136,17 @@ int uros_node_up_publishers(void) {
 
     LOG_INF("Success to create publishers.");
 
+    int fus_err = madgwick_drv.init_handler(UROS_NODE_IMU_SAMPLE_RATE_HZ,
+                                             madgwick_drv.config);
+    if (fus_err) {
+        LOG_WRN("Madgwick init failed: %d", fus_err);
+    } else {
+        orient_state.madg_q = (struct zsl_quat){ .r = 1.0f, .i = 0.0f,
+                                                  .j = 0.0f, .k = 0.0f };
+        orient_state.madg_ready = true;
+        LOG_INF("Madgwick filter ready at %u Hz.", UROS_NODE_IMU_SAMPLE_RATE_HZ);
+    }
+
     return 0;
 }
 
@@ -119,23 +157,16 @@ static void accel_mag_to_quaternion(const float accel[3], const float mag[3],
     float ax = accel[0], ay = accel[1], az = accel[2];
     float mx = mag[0],   my = mag[1],   mz = mag[2];
 
-    /* Roll e pitch a partir da gravidade */
     float roll  = atan2f(ay, az);
     float pitch = atan2f(-ax, sqrtf(ay * ay + az * az));
 
-    /* Magnetômetro com compensação de inclinação */
     float cr = cosf(roll),  sr = sinf(roll);
     float cp = cosf(pitch), sp = sinf(pitch);
 
-    /* Projeção no plano horizontal via R = Ry(pitch)·Rx(roll):
-     * Bx_h = mx·cos(p) + my·sin(p)·sin(r) + mz·sin(p)·cos(r)
-     * By_h = my·cos(r) − mz·sin(r)
-     */
     float mx2 = mx * cp + my * sp * sr + mz * sp * cr;
     float my2 = my * cr - mz * sr;
     float yaw  = atan2f(-my2, mx2);
 
-    /* Euler (roll, pitch, yaw) → quaternion — convenção ZYX */
     float cr2 = cosf(roll  / 2.0f), sr2 = sinf(roll  / 2.0f);
     float cp2 = cosf(pitch / 2.0f), sp2 = sinf(pitch / 2.0f);
     float cy2 = cosf(yaw   / 2.0f), sy2 = sinf(yaw   / 2.0f);
@@ -144,6 +175,44 @@ static void accel_mag_to_quaternion(const float accel[3], const float mag[3],
     *qx = (double)(sr2 * cp2 * cy2 - cr2 * sp2 * sy2);
     *qy = (double)(cr2 * sp2 * cy2 + sr2 * cp2 * sy2);
     *qz = (double)(cr2 * cp2 * sy2 - sr2 * sp2 * cy2);
+}
+
+static void accel_mag_to_quaternion_madg(const float accel[3],
+                                         const float gyro[3],
+                                         const float mag[3],
+                                         double *qw, double *qx,
+                                         double *qy, double *qz)
+{
+    zsl_real_t a_data[3] = { accel[0], accel[1], accel[2] };
+    zsl_real_t g_data[3] = { gyro[0],  gyro[1],  gyro[2]  };
+    zsl_real_t m_data[3] = { mag[0],   mag[1],   mag[2]   };
+
+    struct zsl_vec a_vec = { .sz = 3, .data = a_data };
+    struct zsl_vec g_vec = { .sz = 3, .data = g_data };
+    struct zsl_vec m_vec = { .sz = 3, .data = m_data };
+
+    int err = madgwick_drv.feed_handler(&a_vec, NULL, &g_vec, NULL,
+                                        &orient_state.madg_q,
+                                        madgwick_drv.config);
+    if (err) {
+        LOG_WRN("Madgwick feed failed: %d", err);
+        return;
+    }
+
+    *qw = (double)orient_state.madg_q.r;
+    *qx = (double)orient_state.madg_q.i;
+    *qy = (double)orient_state.madg_q.j;
+    *qz = (double)orient_state.madg_q.k;
+}
+
+int uros_node_set_orientation_method(imu_orientation_method_t method)
+{
+    if (method >= IMU_ORIENTATION_COUNT) {
+        return -EINVAL;
+    }
+    orient_state.method = method;
+    LOG_INF("Orientation method: %d", (int)method);
+    return 0;
 }
 
 int uros_node_publish_imu(float accel[3], float gyro[3], float mag[3]) {
@@ -158,21 +227,29 @@ int uros_node_publish_imu(float accel[3], float gyro[3], float mag[3]) {
     imu_msg.header.frame_id.size     = sizeof(UROS_NODE_IMU_FRAME_ID) - 1;
     imu_msg.header.frame_id.capacity = sizeof(frame_id);
 
-    /* O acelerômetro entrega força específica (reação ao chão = +Z em repouso).
-     * Negamos para obter o vetor gravitacional apontando para baixo (-Z em repouso).
-     * ATENÇÃO: se usar robot_localization com REP-145, remova a negação e ajuste
-     * a configuração do nó para que ele subtraia a gravidade internamente.
-     */
-    imu_msg.linear_acceleration.x = -accel[0];
-    imu_msg.linear_acceleration.y = -accel[1];
-    imu_msg.linear_acceleration.z = -accel[2];
+    imu_msg.linear_acceleration.x = accel[0];
+    imu_msg.linear_acceleration.y = accel[1];
+    imu_msg.linear_acceleration.z = accel[2];
 
     imu_msg.angular_velocity.x = gyro[0];
     imu_msg.angular_velocity.y = gyro[1];
     imu_msg.angular_velocity.z = gyro[2];
 
-    double qw, qx, qy, qz;
-    accel_mag_to_quaternion(accel, mag, &qw, &qx, &qy, &qz);
+    double qw = 1.0, qx = 0.0, qy = 0.0, qz = 0.0;
+
+    switch (orient_state.method) {
+    case IMU_ORIENTATION_MADGWICK:
+        if (orient_state.madg_ready) {
+            accel_mag_to_quaternion_madg(accel, gyro, mag, &qw, &qx, &qy, &qz);
+            break;
+        }
+        __fallthrough;
+    case IMU_ORIENTATION_STATIC:
+    default:
+        accel_mag_to_quaternion(accel, mag, &qw, &qx, &qy, &qz);
+        break;
+    }
+
     imu_msg.orientation.w = qw;
     imu_msg.orientation.x = qx;
     imu_msg.orientation.y = qy;
